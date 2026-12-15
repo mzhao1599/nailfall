@@ -1,8 +1,8 @@
 // Page wiring. Every recipe comes from rules.plan (parse -> solve -> exhaustive check -> cap), including chips,
 // suggestions and shared links. The simulator asks core.falls, the same check the recipe passed.
-import { plan as makePlan, parseNames, leaves, DEFAULT_NAMES } from './rules.js';
+import { plan as makePlan, parseNames, leaves, idleNote, DEFAULT_NAMES } from './rules.js';
 import { falls, cancelTrace, evalAst } from './core.js';
-import { draw, fit, COLORS, CW, CCW } from './art.js';
+import { draw, fit, holdText, COLORS, CW, CCW } from './art.js';
 import { readHash, hashFor, demo, makeClip, deliver } from './share.js';
 import { fillCard, esc } from './card.js';
 import { SITE_URL } from './config.js';
@@ -44,8 +44,7 @@ function setMode(nails) {
   st.nails = nails;
   document.querySelectorAll('[data-mode]').forEach(x => x.setAttribute('aria-pressed', String((x.dataset.mode === 'nails') === nails)));
   document.querySelectorAll('.thing').forEach(x => { x.textContent = thing(); });
-  $('hold').textContent = nails ? 'Nails: in one level row, a hand apart, with room below for the mug.'
-    : 'Friends: each point one finger at you, level and side by side in a row, a hand apart. Keep still while you wind.';
+  $('hold').textContent = holdText(nails);
 }
 document.querySelectorAll('[data-mode]').forEach(bn => bn.onclick = () => { setMode(bn.dataset.mode === 'nails'); update(true); });
 let timer;
@@ -85,7 +84,7 @@ function show(keepStep, typing, failed) {
   v.innerHTML = `Falls if <b>${esc(p.rule)}</b>${leaves(p)}.<br><b class="big">${p.wraps} loops</b> around ${p.fingers.length} ${thing()}s. ` +
     `Checked on all ${p.checked} ${st.nails ? 'sets of nails that could come out' : 'ways people can leave'}: <b>0 wrong</b>.` +
     (p.added.length ? `<br><span class="muted">Added ${esc(p.added.join(', '))}.</span>` : '') +
-    (p.idle.length ? `<br><span class="muted">${esc(p.idle.join(', '))} ${p.idle.length > 1 ? "don't" : "doesn't"} change when it falls, so ${p.idle.length > 1 ? 'they are' : 'is'} left out.</span>` : '');
+    (p.idle.length ? `<br><span class="muted">${esc(idleNote(p))} Left out of the winding.</span>` : '');
   if (!same || !keepStep) { st.step = 0; st.t = 1; resetSim(); }
   $('stepSlider').max = p.wraps;
   $('word').textContent = 'As letters: ' + p.word.map(x => p.fingers[Math.abs(x) - 1] + (x > 0 ? CW : CCW)).join(' ');
@@ -103,7 +102,7 @@ function sizeCanvases() {
 const cssW = c => c.width / Math.min(2, devicePixelRatio || 1), cssH = c => c.height / Math.min(2, devicePixelRatio || 1);
 function stepWords(p, k) { // text for "after k steps", 0 = before the first
   const thingS = thing();
-  if (k === 0) return `<b>Start:</b> ${st.nails ? 'the nails stand in a level row' : 'friends point one finger each at you, level, side by side in a row'}. Tie one end of the string to the mug's handle and hold the mug below the ${thingS}s. Tap Next for loop 1.`;
+  if (k === 0) return `<b>Start:</b> ${holdText(st.nails)} Tie one end of the string to the mug's handle and hold the mug below the ${thingS}s. Tap Next for loop 1.`;
   const x = p.word[k - 1], nm = esc(p.fingers[Math.abs(x) - 1]), cw = x > 0;
   const how = cw ? `up the <b>left</b> side of ${nm}'s ${thingS}, over the top, down the <b>right</b>` : `up the <b>right</b> side of ${nm}'s ${thingS}, over the top, down the <b>left</b>`;
   const end = k === p.wraps ? ` <b>Last loop.</b> Bring the string down and tie it to the handle too. Let go of the mug gently.` : '';

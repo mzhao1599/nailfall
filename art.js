@@ -5,6 +5,9 @@
 export const COLORS = ['#d9480f', '#1c7ed6', '#2b8a3e', '#ae3ec9', '#e67700', '#0c8599'];
 export const INK = '#17212b', DONE = '#aab4be';
 export const CW = '↻', CCW = '↺';
+// how to hold the fingers (or set the nails) before winding: the page, the first step and the card say the same
+export const holdText = nails => (nails ? 'The nails stand in one level row, a hand apart, with room below for the mug.'
+  : 'Friends each point one finger at the winder, level and side by side in a row, a hand apart, and keep still.');
 
 export function layout(W, H, n, word) {
   const pad = Math.max(18, W * 0.06), gap = n > 1 ? (W - 2 * pad) / n : W - 2 * pad;
@@ -69,6 +72,18 @@ function drawMug(g, L, dy, tilt = 0) {
   g.restore();
 }
 
+// shorten a name to `room` px so long names never run into each other; cached, since it runs every frame
+const labels = new Map();
+function fitLabel(g, name, room) {
+  const key = `${g.font}|${name}|${Math.round(room)}`;
+  if (!labels.has(key)) {
+    let label = name;
+    if (g.measureText(label).width > room) { const cs = Array.from(name); while (cs.length > 1 && g.measureText(cs.join('') + '…').width > room) cs.pop(); label = cs.join('') + '…'; }
+    if (labels.size > 500) labels.clear();
+    labels.set(key, label);
+  }
+  return labels.get(key);
+}
 function drawFinger(g, L, i, name, opts) {
   const x = L.xs[i], y = L.rowY - (opts.lift || 0), R = L.R, a = opts.alpha ?? 1;
   g.save(); g.globalAlpha = a;
@@ -84,9 +99,7 @@ function drawFinger(g, L, i, name, opts) {
   const fs = Math.max(11, Math.min(L.W * 0.045, L.gap * 0.26));
   g.font = `650 ${fs}px system-ui, -apple-system, "Segoe UI", sans-serif`; g.textAlign = 'center'; g.textBaseline = 'bottom';
   g.fillStyle = opts.color || INK;
-  let label = name; // shorten to the space between fingers so long names never run into each other
-  const room = Math.max(fs * 1.6, L.gap - 6);
-  if (g.measureText(label).width > room) { const cs = Array.from(name); while (cs.length > 1 && g.measureText(cs.join('') + '…').width > room) cs.pop(); label = cs.join('') + '…'; }
+  const label = fitLabel(g, name, Math.max(fs * 1.6, L.gap - 6));
   const ly = L.rowY - L.top - 6 - (opts.lift || 0);
   g.fillText(label, x, ly);
   if (opts.strike) { const w = g.measureText(label).width, ty = ly - fs * 0.4; g.strokeStyle = INK; g.lineWidth = 2; g.beginPath(); g.moveTo(x - w / 2, ty); g.lineTo(x + w / 2, ty); g.stroke(); }

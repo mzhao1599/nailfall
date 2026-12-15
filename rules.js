@@ -82,7 +82,7 @@ export function parseRule(text, names) {
   const enter = () => { if (++depth > MAX_DEPTH) fail(`That rule nests more than ${MAX_DEPTH} groups deep.`); };
   const firstN = N => {
     if (N > MAX_PEOPLE) fail(`At most ${MAX_PEOPLE} people.`);
-    for (const d of DEFAULT_NAMES) { if (names.length >= N) break; if (!names.some(n => n.toLowerCase() === d.toLowerCase())) { names.push(d); added.push(d); } }
+    for (const d of DEFAULT_NAMES) { if (names.length >= N) break; if (!names.some(n => nameKey(n) === nameKey(d))) { names.push(d); added.push(d); } }
     return names.slice(0, N).map((_, j) => ({ v: j }));
   };
 
@@ -209,8 +209,8 @@ export function simplify(a) {
     }
     if (!kids.length) return { c: isAnd };
     // "Ann or Ann" = Ann; absorption: "Ann or (Ann and Bob)" = Ann, "Ann and (Ann or Bob)" = Ann
-    const keys = kids.map(c => JSON.stringify(c)), have = new Set(keys), inner = isAnd ? 'or' : 'and';
-    const out = kids.filter((c, j) => keys.indexOf(keys[j]) === j && !c[inner]?.some(x => have.has(JSON.stringify(x))));
+    const have = new Set(kids.map(c => JSON.stringify(c))), seen = new Set(), inner = isAnd ? 'or' : 'and';
+    const out = kids.filter(c => { const k = JSON.stringify(c); if (seen.has(k)) return false; seen.add(k); return !c[inner]?.some(x => have.has(JSON.stringify(x))); });
     return out.length === 1 ? out[0] : isAnd ? { and: out } : { or: out };
   }
   let k = a.k; const kids = [];
