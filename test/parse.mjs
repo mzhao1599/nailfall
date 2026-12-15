@@ -34,6 +34,11 @@ const CASES = [
   ['either Ann or Bob or Cat', R => R.has('Ann') || R.has('Bob') || R.has('Cat')],
   ['either of Ann and Bob', R => R.has('Ann') || R.has('Bob')],
   ['both Ann and Bob', R => R.has('Ann') && R.has('Bob')],
+  ['either Ann, Bob, or Cat', R => R.has('Ann') || R.has('Bob') || R.has('Cat')],
+  ['either Ann, Bob or Cat', R => R.has('Ann') || R.has('Bob') || R.has('Cat')],
+  ['Dan and either Ann, Bob, or Cat', R => R.has('Dan') && (R.has('Ann') || R.has('Bob') || R.has('Cat'))],
+  ['both Ann, Bob, and Cat', R => R.has('Ann') && R.has('Bob') && R.has('Cat')],
+  ['both Ann, Bob and Cat, or Dan', R => (R.has('Ann') && R.has('Bob') && R.has('Cat')) || R.has('Dan')],
   ['both of Ann and Bob', R => R.has('Ann') && R.has('Bob')],
   ['Ann, Bob, or Cat', R => R.has('Ann') || R.has('Bob') || R.has('Cat')],
   ['Ann, Bob or Cat', R => R.has('Ann') || R.has('Bob') || R.has('Cat')],
@@ -81,6 +86,9 @@ const CASES = [
 const AMBIGUOUS = ['Ann leaves and Bob or Cat leaves', 'Ann or Bob and Cat or Dan', 'either Ann and Bob or Cat and Dan',
   'Dan and either Ann or Bob and Cat', 'Ann, Bob, and Cat or Dan', 'Ann and Bob or Cat'];
 
+// typos are refused, not turned into new people
+const REFUSE = ['2of Ann', 'Ann or 3rd', 'Ann or zed', 'either Ann, Bob', 'both Ann'];
+
 let fails = 0;
 const bad = (r, msg) => { console.log(`FAIL "${r}": ${msg}`); fails++; };
 const reduce = w => { const s = []; for (const x of w) { if (s.length && s[s.length - 1] === -x) s.pop(); else s.push(x); } return s; };
@@ -104,6 +112,7 @@ for (const [r, mean, names = NAMES] of CASES) {
   shownOk(r, p);
 }
 for (const r of AMBIGUOUS) { const p = plan(NAMES, r); if (!p.ok) bad(r, 'refused: ' + p.msg); else shownOk(r, p); }
+for (const r of REFUSE) { const p = plan(NAMES, r); if (p.ok) bad(r, `should be refused, built "${p.rule}"`); }
 console.log(`${CASES.length} phrasings with a meaning, ${AMBIGUOUS.length} ambiguous`);
 console.log(fails ? `${fails} FAILED` : 'ALL PASS');
 process.exit(fails ? 1 : 0);

@@ -65,7 +65,7 @@ function show(keepStep, typing, failed) {
   if (p.added?.length && !typing) namesIn.value = p.names.join(', ');
   document.body.classList.toggle('refused', !p.ok);
   if (!p.ok) {
-    st.plan = null; // nothing stale to print, rehearse or replay
+    st.plan = null; $('printCard').replaceChildren(); rhClose(); // nothing stale to print, rehearse or replay
     v.className = 'refuse';
     v.innerHTML = `<b>No recipe.</b> ${esc(p.msg)}` + (p.suggestions.length ? '<div class="sugg">Nearest that fits:</div>' : '');
     for (const s of p.suggestions) {
@@ -192,7 +192,7 @@ function simButtons() {
     bn.setAttribute('aria-pressed', String(!!((st.removed >> j) & 1)));
     bn.onclick = () => toggle(j);
     return bn;
-  }), Object.assign(document.createElement('button'), { textContent: 'Put everyone back', onclick: () => { resetSim(); simButtons(); renderSim(); } }));
+  }), Object.assign(document.createElement('button'), { textContent: st.nails ? 'Put every nail back' : 'Put everyone back', onclick: () => { resetSim(); simButtons(); renderSim(); } }));
 }
 function renderSim() {
   const p = st.plan, c = $('simCanvas'); if (!p) return;
@@ -209,7 +209,7 @@ function toggle(j) {
   clearTimeout(simMsgTimer); // the verdict comes on a timer, not the animation (rAF stops in a background tab)
   simMsgTimer = setTimeout(() => {
     msg.className = f ? 'falls' : 'hangs';
-    msg.textContent = (who.length ? `${who.join(', ')} out: ` : 'Everyone in: ') + (f ? 'the string slides off and the mug falls.' : `it still hangs (${tr.left.length} loops can't come undone).`) +
+    msg.textContent = (who.length ? `${who.join(', ')} out: ` : st.nails ? 'All nails in: ' : 'Everyone in: ') + (f ? 'the string slides off and the mug falls.' : `it still hangs (${tr.left.length} loops can't come undone).`) +
       ` The rule says ${rule ? 'fall' : 'hang'} ${rule === f ? '✓' : '✗'}`;
   }, matchMedia('(prefers-reduced-motion: reduce)').matches ? 0 : 1200);
   const reduce = matchMedia('(prefers-reduced-motion: reduce)').matches, t0 = performance.now(), d = 0.7 / Math.max(1, tr.pairs.length);

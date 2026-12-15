@@ -70,7 +70,7 @@ export function parseRule(text, names) {
     let j = names.findIndex(n => nameKey(n) === key);
     if (j < 0) j = names.findIndex(n => baseKey(nameKey(n)) === baseKey(key));
     if (j < 0) {
-      if (/^\p{Ll}/u.test(tok)) fail(`I don't know "${tok}". Names: ${names.join(', ') || 'none yet'}. Rule words: and, or, any 2 of, anyone, everyone.`);
+      if (!/^[\p{Lu}\p{Lt}\p{Lo}]/u.test(tok)) fail(`I don't know "${tok}". Names: ${names.join(', ') || 'none yet'}. Rule words: and, or, any 2 of, anyone, everyone.`);
       names.push(tok); added.push(tok); j = names.length - 1;
     }
     return { v: j };
@@ -114,6 +114,8 @@ export function parseRule(text, names) {
     const kids = [first.length > 1 ? { and: first } : first[0]];
     let loose = null;
     for (;;) {
+      // before the joiner, a bare comma lists another part: "either Ann, Bob, or Cat"
+      if (loose === null && peek() === ',' && T[i + 1] !== undefined && ![',', ')', 'and', 'or'].includes(T[i + 1].toLowerCase())) { i++; kids.push(factor()); continue; }
       const l = peek() === op ? false : peek() === ',' && T[i + 1]?.toLowerCase() === op ? true : null;
       if (l === null || (loose !== null && l !== loose)) break;
       loose = l; i += l ? 2 : 1;
@@ -121,7 +123,7 @@ export function parseRule(text, names) {
       kids.push(factor());
     }
     depth--;
-    if (kids.length < 2) fail(op === 'or' ? '"either" needs an "or", like "Ann and either Bob or Cat".' : '"both" needs an "and", like "both Bob and Cat".');
+    if (loose === null) fail(op === 'or' ? '"either" needs an "or", like "Ann and either Bob or Cat".' : '"both" needs an "and", like "both Bob and Cat".');
     return { [op]: kids };
   }
   function count() { const t = T[i++].toLowerCase(); return /^\d+$/.test(t) ? +t : NUM[t]; }
