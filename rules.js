@@ -237,6 +237,8 @@ export function printRule(a, names, whole = true, top = true) {
   if (everyone(a.of)) return `any ${a.k} of ${names.length}`;
   return `any ${a.k} of (${a.of.map(kid).join(', ')})`;
 }
+// " leaves" after a rule that names one person or everyone at once ("Falls if anyone leaves", "Falls if Ann leaves")
+export const leaves = p => (/^(anyone|everyone)$/.test(p.rule) || p.fingers.includes(p.rule) ? ' leaves' : '');
 // "Cat doesn't change when it falls." for people the rule leaves out; '' when there are none
 export const idleNote = p => (p.idle?.length ? `${p.idle.join(', ')} ${p.idle.length > 1 ? "don't" : "doesn't"} change when it falls.` : '');
 

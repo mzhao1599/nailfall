@@ -1,6 +1,6 @@
 // Page wiring. Every recipe comes from rules.plan (parse -> solve -> exhaustive check -> cap), including chips,
 // suggestions and shared links. The simulator asks core.falls, the same check the recipe passed.
-import { plan as makePlan, parseNames, DEFAULT_NAMES } from './rules.js';
+import { plan as makePlan, parseNames, leaves, DEFAULT_NAMES } from './rules.js';
 import { falls, cancelTrace, evalAst } from './core.js';
 import { draw, fit, COLORS, CW, CCW } from './art.js';
 import { readHash, hashFor, demo, makeClip, deliver } from './share.js';
@@ -82,8 +82,7 @@ function show(keepStep, typing, failed) {
   st.plan = p;
   $('status').textContent = ''; // a good recipe clears an old error note
   v.className = '';
-  const verb = /^(anyone|everyone)$/.test(p.rule) || p.fingers.includes(p.rule) ? ' leaves' : '';
-  v.innerHTML = `Falls if <b>${esc(p.rule)}</b>${verb}.<br><b class="big">${p.wraps} loops</b> around ${p.fingers.length} ${thing()}s. ` +
+  v.innerHTML = `Falls if <b>${esc(p.rule)}</b>${leaves(p)}.<br><b class="big">${p.wraps} loops</b> around ${p.fingers.length} ${thing()}s. ` +
     `Checked on all ${p.checked} ${st.nails ? 'sets of nails that could come out' : 'ways people can leave'}: <b>0 wrong</b>.` +
     (p.added.length ? `<br><span class="muted">Added ${esc(p.added.join(', '))}.</span>` : '') +
     (p.idle.length ? `<br><span class="muted">${esc(p.idle.join(', '))} ${p.idle.length > 1 ? "don't" : "doesn't"} change when it falls, so ${p.idle.length > 1 ? 'they are' : 'is'} left out.</span>` : '');
