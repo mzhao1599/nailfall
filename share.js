@@ -4,6 +4,7 @@
 import { SITE_URL } from './config.js';
 import { draw, demoOrder, INK } from './art.js';
 import { falls } from './core.js';
+import { idleNote } from './rules.js';
 
 export function readHash(hash = location.hash) {
   const p = new URLSearchParams(hash.replace(/^#/, ''));
@@ -30,7 +31,7 @@ export function demo(plan) {
   // scene + caption at time t (seconds)
   function at(t) {
     const out = plan.fingers.map(() => 0), alpha = w.map(() => 1);
-    let caption = `Falls if ${plan.rule}`, drop = 0, tilt = 0;
+    let caption = `Falls if ${plan.rule}. ${idleNote(plan)}`.trim(), drop = 0, tilt = 0;
     const j = Math.min(steps.length - 1, Math.floor((t - T_IN) / T_STEP));
     if (t >= T_IN && j >= 0) {
       const s = steps[j], u = t - T_IN - j * T_STEP, name = plan.fingers[s.who];

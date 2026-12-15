@@ -5,6 +5,7 @@ import { solve, truthTable, support } from './core.js';
 export const MAX_WRAPS = 40;   // longer recipes are refused with the nearest smaller rule
 export const MAX_PEOPLE = 6;   // 7 people "anyone leaves" already needs 52 wraps
 export const DEFAULT_NAMES = ['Ann', 'Bob', 'Cat', 'Dan', 'Eve', 'Fay'];
+export const MAX_RULE_CHARS = 500, MAX_NAMES_CHARS = 400, MAX_DEPTH = 20; // typed text and shared links alike
 
 const NUM = { one: 1, two: 2, three: 3, four: 4, five: 5, six: 6, seven: 7, eight: 8, nine: 9, ten: 10 };
 const KEYWORDS = new Set(['and', 'or', 'any', 'of', 'both', 'either', 'anyone', 'anybody', 'someone', 'somebody', 'everyone',
@@ -18,13 +19,25 @@ const NEGATIVE = new Set(['not', 'nor', 'neither', 'unless', 'except', 'without'
 export class RuleError extends Error {}
 const fail = msg => { throw new RuleError(msg); };
 
-// "Ann, Bob Cat" -> ['Ann', 'Bob', 'Cat']. Names are letters/digits, up to 12 characters, not a rule word.
+// One name cleaner for the names box and the rule: NFC; keep letters, marks, digits, apostrophes and hyphens; drop
+// leading marks/apostrophes/hyphens and trailing hyphens; at most 12 characters (whole graphemes); needs a letter or digit.
+const graphemes = globalThis.Intl?.Segmenter ? (seg => s => [...seg.segment(s)].map(x => x.segment))(new Intl.Segmenter('en', { granularity: 'grapheme' })) : s => Array.from(s);
+export function normName(raw) {
+  const s = graphemes(String(raw).normalize('NFC').replace(/[^\p{L}\p{M}\p{N}'’-]/gu, '').replace(/^[\p{M}'’-]+|-+$/gu, '')).slice(0, 12).join('');
+  return /[\p{L}\p{N}]/u.test(s) ? s : '';
+}
+// case-free key, the same on every machine (no locale): Straß = STRASS, İsmail = ismail, ’ = '
+export const nameKey = s => s.normalize('NFC').toUpperCase().toLowerCase().normalize('NFD').replace(/i\u0307/g, 'i').normalize('NFC').replace(/’/g, "'");
+const baseKey = k => k.replace(/'s?$/, ''); // "Ann's" and "James'" find Ann and James
+
+// "Ann, Bob Cat" -> ['Ann', 'Bob', 'Cat']. Names are cleaned by normName and must not be a rule word.
 export function parseNames(text) {
   const names = [], seen = new Set();
+  if (String(text || '').length > MAX_NAMES_CHARS) fail(`That is too many names (over ${MAX_NAMES_CHARS} letters). At most ${MAX_PEOPLE} people fit in one rule.`);
   for (const raw of String(text || '').split(/[\s,;]+/).filter(Boolean)) {
-    const nm = raw.replace(/[^\p{L}\p{N}'’-]/gu, '').slice(0, 12);
+    const nm = normName(raw);
     if (!nm) continue;
-    const low = nm.toLowerCase();
+    const low = nameKey(nm);
     if (KEYWORDS.has(low) || FILLER.has(low) || NEGATIVE.has(low) || /^\d+$/.test(nm)) fail(`"${nm}" is a rule word, so it can't be a name. Try a nickname.`);
     if (seen.has(low)) continue; // the same person twice is one finger
     seen.add(low); names.push(nm);
@@ -37,66 +50,104 @@ export function parseNames(text) {
 export function parseRule(text, names) {
   names = names.slice();
   const added = [];
+  if (String(text || '').length > MAX_RULE_CHARS) fail(`That rule is too long (over ${MAX_RULE_CHARS} letters).`);
   const toks = String(text || '').replace(/[()]/g, ' $& ').replace(/,/g, ' , ').split(/\s+/).filter(Boolean)
-    .map(t => t.replace(/^[^\p{L}\p{N}(),]+|[^\p{L}\p{N}(),]+$/gu, '')).filter(Boolean);
-  // drop filler, "or more" after a number, and "either"/"both" (they only group; and binds tighter than or anyway)
+    .map(t => (t === '(' || t === ')' || t === ',' ? t : normName(t))).filter(Boolean);
+  // drop filler and "or more" after a number
   const T = [];
   for (let i = 0; i < toks.length; i++) {
     const low = toks[i].toLowerCase();
     if (NEGATIVE.has(low)) fail(`"${toks[i]}": a rule can only say whose leaving drops the mug, not whose staying does.`);
     if (low === 'or' && toks[i + 1]?.toLowerCase() === 'more' && T.length && isNum(T[T.length - 1])) { i++; continue; }
-    if (FILLER.has(low) || low === 'either' || low === 'both') continue;
+    if (FILLER.has(low)) continue;
     T.push(toks[i]);
   }
   if (!T.length) fail('Type a rule, like "anyone leaves" or "Ann, or both Bob and Cat".');
   let i = 0;
   const peek = () => T[i]?.toLowerCase();
   const nameIdx = tok => {
-    let j = names.findIndex(n => n.toLowerCase() === tok.toLowerCase());
+    const key = nameKey(tok);
+    let j = names.findIndex(n => nameKey(n) === key);
+    if (j < 0) j = names.findIndex(n => baseKey(nameKey(n)) === baseKey(key));
     if (j < 0) {
-      if (!/^\p{Lu}/u.test(tok)) fail(`I don't know "${tok}". Names: ${names.join(', ') || 'none yet'}. Rule words: and, or, any 2 of, anyone, everyone.`);
+      if (/^\p{Ll}/u.test(tok)) fail(`I don't know "${tok}". Names: ${names.join(', ') || 'none yet'}. Rule words: and, or, any 2 of, anyone, everyone.`);
       names.push(tok); added.push(tok); j = names.length - 1;
     }
     return { v: j };
   };
-  const all = () => { if (!names.length) fail('Add some names first.'); return names.map((_, j) => ({ v: j })); };
+  // "everyone"/"anyone" = every name, including ones the rule adds later ("Zed or everyone" = "everyone or Zed"),
+  // so the rule means the same after its new names are written into the names box. Filled in after parsing.
+  const all = () => Object.assign([], { everyone: true });
+  let depth = 0;
+  const enter = () => { if (++depth > MAX_DEPTH) fail(`That rule nests more than ${MAX_DEPTH} groups deep.`); };
   const firstN = N => {
     if (N > MAX_PEOPLE) fail(`At most ${MAX_PEOPLE} people.`);
     for (const d of DEFAULT_NAMES) { if (names.length >= N) break; if (!names.some(n => n.toLowerCase() === d.toLowerCase())) { names.push(d); added.push(d); } }
     return names.slice(0, N).map((_, j) => ({ v: j }));
   };
 
-  // a run of factors joined by ',', 'and', 'or' (or nothing); a comma takes the next explicit joiner, and binds tighter
+  // A run of factors. Joiners, loosest first: ", or" / ", and"; then "or"; then "and". A bare comma (or nothing) is a
+  // list and takes the next joiner: "Ann, Bob, or Cat" = Ann or Bob or Cat; "Ann, and Bob or Cat" = Ann and (Bob or Cat).
   function expr(stop) {
     const items = [factor()], ops = [];
     while (i < T.length && !stop.has(peek())) {
-      let op = ',';
-      if (peek() === ',') { i++; if (peek() === 'and' || peek() === 'or') op = T[i++].toLowerCase(); }
+      let op = null, loose = false;
+      if (peek() === ',') { i++; const nx = peek(); if (nx === 'and' || nx === 'or') { op = nx; loose = true; i++; } }
       else if (peek() === 'and' || peek() === 'or') op = T[i++].toLowerCase();
       if (i >= T.length || stop.has(peek())) fail('The rule ends too early: something is missing after the last "and"/"or".');
-      ops.push(op); items.push(factor());
+      ops.push({ op, loose }); items.push(factor());
     }
-    for (let j = ops.length - 1, next = 'or'; j >= 0; j--) { if (ops[j] === ',') ops[j] = next; else next = ops[j]; }
-    const ors = [[items[0]]];
-    ops.forEach((op, j) => { if (op === 'and') ors[ors.length - 1].push(items[j + 1]); else ors.push([items[j + 1]]); });
-    const terms = ors.map(a => (a.length > 1 ? { and: a } : a[0]));
-    return terms.length > 1 ? { or: terms } : terms[0];
+    for (let j = ops.length - 1, next = { op: 'or', loose: false }; j >= 0; j--) { if (ops[j].op === null) ops[j] = next; else next = ops[j]; }
+    const segs = [[items[0]]], segOps = [[]], looseOps = [];
+    ops.forEach((o, j) => { if (o.loose) { looseOps.push(o.op); segs.push([items[j + 1]]); segOps.push([]); } else { segs[segs.length - 1].push(items[j + 1]); segOps[segOps.length - 1].push(o.op); } });
+    return andOr(segs.map((sg, q) => andOr(sg, segOps[q])), looseOps);
+  }
+  // "either X or Y" / "both X and Y" are one group that closes after its last part. The first part of "either" may be a
+  // run of "and"s ("either Ann and Bob or Cat"); every other part is one factor. "either of"/"both of" take a list.
+  function group(kind) {
+    const op = kind === 'either' ? 'or' : 'and';
+    i++;
+    if (peek() === 'of') { i++; return { [op]: list() }; }
+    enter();
+    const first = [factor()];
+    if (op === 'or') while (peek() === 'and') { i++; first.push(factor()); }
+    const kids = [first.length > 1 ? { and: first } : first[0]];
+    let loose = null;
+    for (;;) {
+      const l = peek() === op ? false : peek() === ',' && T[i + 1]?.toLowerCase() === op ? true : null;
+      if (l === null || (loose !== null && l !== loose)) break;
+      loose = l; i += l ? 2 : 1;
+      if (i >= T.length) fail(`The rule ends too early: something is missing after "${op}".`);
+      kids.push(factor());
+    }
+    depth--;
+    if (kids.length < 2) fail(op === 'or' ? '"either" needs an "or", like "Ann and either Bob or Cat".' : '"both" needs an "and", like "both Bob and Cat".');
+    return { [op]: kids };
   }
   function count() { const t = T[i++].toLowerCase(); return /^\d+$/.test(t) ? +t : NUM[t]; }
   function list() {
     const p = peek();
     if (p === '(') {
-      i++; const items = [];
+      i++; enter(); const items = [];
       while (peek() !== ')') { if (i >= T.length) fail('A "(" is never closed.'); if (peek() === ',') { i++; continue; } items.push(expr(new Set([',', ')']))); }
-      i++;
+      i++; depth--;
       // "any 2 of (Ann and Bob and Cat)" means the list Ann, Bob, Cat
       if (items.length === 1 && (items[0].and || items[0].or) && (items[0].and || items[0].or).every(c => c.v !== undefined)) return items[0].and || items[0].or;
       return items;
     }
     if (p === 'us' || p === 'them' || p === 'everyone' || p === 'everybody' || p === 'all') { i++; if (isNum(T[i])) return firstN(count()); return all(); }
     if (isNum(T[i])) return firstN(count());
-    const items = [];
-    while (i < T.length && !['or', ')'].includes(peek())) { if (peek() === ',' || peek() === 'and') { i++; continue; } if (isNum(T[i]) || KEYWORDS.has(peek()) || peek() === '(') break; items.push(nameIdx(T[i++])); }
+    // a plain list of names: "Ann, Bob and Cat", "Ann, Bob, or Cat". An "or" ends the list after the name it adds; after an
+    // "and" it ends the list before it: "any 2 of Ann, Bob and Cat, or Dan" = (any 2 of the three) or Dan.
+    const items = [], isName = t => t !== undefined && !isNum(t) && !KEYWORDS.has(t.toLowerCase()) && !['(', ')', ','].includes(t);
+    let anded = false;
+    while (i < T.length && peek() !== ')') {
+      const orAt = peek() === 'or' ? 1 : peek() === ',' && T[i + 1]?.toLowerCase() === 'or' ? 2 : 0;
+      if (orAt) { if (anded || !items.length || !isName(T[i + orAt])) break; i += orAt; items.push(nameIdx(T[i++])); break; }
+      if (peek() === ',' || peek() === 'and') { anded ||= peek() === 'and'; i++; continue; }
+      if (!isName(T[i])) break;
+      items.push(nameIdx(T[i++]));
+    }
     if (!items.length) fail('After "of", list the people, like "any 2 of Ann, Bob and Cat".');
     return items;
   }
@@ -109,7 +160,8 @@ export function parseRule(text, names) {
   function factor() {
     const p = peek();
     if (p === undefined) fail('The rule ends too early.');
-    if (p === '(') { i++; const e = expr(new Set([')'])); if (peek() !== ')') fail('A "(" is never closed.'); i++; return e; }
+    if (p === '(') { i++; enter(); const e = expr(new Set([')'])); if (peek() !== ')') fail('A "(" is never closed.'); i++; depth--; return e; }
+    if (p === 'either' || p === 'both') return group(p);
     if (p === ')') fail('There is a ")" with no "(".');
     if (p === ',' || p === 'and' || p === 'or') fail(`"${T[i]}" needs a person or group on both sides.`);
     if (['anyone', 'anybody', 'someone', 'somebody'].includes(p)) { i++; return { or: all() }; }
@@ -126,9 +178,23 @@ export function parseRule(text, names) {
     if (KEYWORDS.has(p)) fail(`"${T[i]}" can't go there.`);
     return nameIdx(T[i++]);
   }
-  const ast = expr(new Set());
+  let ast = expr(new Set());
   if (i < T.length) fail(`I couldn't read the rule from "${T[i]}" on.`);
+  if (!names.length) fail('Add some names first.');
+  const everyone = names.map((_, j) => ({ v: j }));
+  ast = (function fill(a) {
+    if (a.v !== undefined) return a;
+    const key = a.and ? 'and' : a.or ? 'or' : 'of', kids = a[key].everyone ? everyone : a[key].map(fill);
+    return key === 'of' ? { k: a.k, of: kids } : { [key]: kids };
+  })(ast);
   return { ast, names, added };
+}
+// and binds tighter than or
+function andOr(items, ops) {
+  const ors = [[items[0]]];
+  ops.forEach((op, j) => { if (op === 'and') ors[ors.length - 1].push(items[j + 1]); else ors.push([items[j + 1]]); });
+  const terms = ors.map(a => (a.length > 1 ? { and: a } : a[0]));
+  return terms.length > 1 ? { or: terms } : terms[0];
 }
 const isNum = t => t !== undefined && (/^\d+$/.test(t) || NUM[t.toLowerCase()] !== undefined);
 
@@ -142,7 +208,10 @@ export function simplify(a) {
       if (isAnd ? c.and : c.or) kids.push(...(isAnd ? c.and : c.or)); else kids.push(c);
     }
     if (!kids.length) return { c: isAnd };
-    return kids.length === 1 ? kids[0] : isAnd ? { and: kids } : { or: kids };
+    // "Ann or Ann" = Ann; absorption: "Ann or (Ann and Bob)" = Ann, "Ann and (Ann or Bob)" = Ann
+    const keys = kids.map(c => JSON.stringify(c)), have = new Set(keys), inner = isAnd ? 'or' : 'and';
+    const out = kids.filter((c, j) => keys.indexOf(keys[j]) === j && !c[inner]?.some(x => have.has(JSON.stringify(x))));
+    return out.length === 1 ? out[0] : isAnd ? { and: out } : { or: out };
   }
   let k = a.k; const kids = [];
   for (const c of a.of.map(simplify)) { if (c.c === true) k--; else if (c.c !== false) kids.push(c); }
@@ -152,20 +221,24 @@ export function simplify(a) {
   if (k === kids.length) return simplify({ and: kids });
   return { k, of: kids };
 }
-export function printRule(a, names, top = true) {
-  const everyone = kids => kids.length === names.length && kids.length > 1 && kids.every((c, j) => c.v === j);
+// Print as rule text the parser reads back. Every and inside an or (and or inside an and) gets brackets, so a mixed rule
+// shows exactly how it was built. "anyone"/"everyone"/"any k of N" only when `names` are all the people (whole).
+export function printRule(a, names, whole = true, top = true) {
+  const everyone = kids => whole && kids.length === names.length && kids.length > 1 && kids.every((c, j) => c.v === j);
+  const kid = c => printRule(c, names, whole, false), wrap = t => (top ? t : `(${t})`);
   if (a.c !== undefined) return a.c ? 'always' : 'never';
   if (a.v !== undefined) return names[a.v];
-  const wrap = s => (top ? s : `(${s})`);
-  if (a.or) return everyone(a.or) ? 'anyone' : wrap(a.or.map(c => printRule(c, names, false)).join(' or '));
+  if (a.or) return everyone(a.or) ? 'anyone' : wrap(a.or.map(kid).join(' or '));
   if (a.and) {
     if (everyone(a.and)) return 'everyone';
-    const parts = a.and.map(c => printRule(c, names, false));
-    return parts.length === 2 ? `both ${parts[0]} and ${parts[1]}` : wrap(parts.join(' and '));
+    const parts = a.and.map(kid);
+    return top && parts.length === 2 ? `both ${parts[0]} and ${parts[1]}` : wrap(parts.join(' and '));
   }
   if (everyone(a.of)) return `any ${a.k} of ${names.length}`;
-  return `any ${a.k} of (${a.of.map(c => printRule(c, names, false)).join(', ')})`;
+  return `any ${a.k} of (${a.of.map(kid).join(', ')})`;
 }
+// "Cat doesn't change when it falls." for people the rule leaves out; '' when there are none
+export const idleNote = p => (p.idle?.length ? `${p.idle.join(', ')} ${p.idle.length > 1 ? "don't" : "doesn't"} change when it falls.` : '');
 
 // one structural map over the AST; leaf(v) replaces each {v}
 const mapAst = (a, leaf) => a.v !== undefined ? leaf(a.v) : a.c !== undefined ? a
@@ -240,7 +313,7 @@ export function plan(namesText, ruleIn, { suggest: offer = true } = {}) {
     const b = build(ast, names);
     const base = { names, added };
     if (b.refuse) return { ok: false, ...base, kind: b.refuse, msg: b.msg, suggestions: b.refuse === 'people' && offer ? suggestPeople(ast, names) : [] };
-    const rule = printRule(b.ast, b.fingers);
+    const rule = printRule(b.ast, b.fingers, !b.idle.length);
     if (b.word.length > MAX_WRAPS) {
       return { ok: false, ...base, kind: 'long', wraps: b.word.length, rule, fingers: b.fingers,
         msg: `"${rule}" needs ${b.word.length} loops. That is too long to wind by hand (the limit here is ${MAX_WRAPS}).`, suggestions: offer ? suggest(b.ast, b.fingers) : [] };

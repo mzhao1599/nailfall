@@ -53,8 +53,9 @@ button[aria-pressed=true] { background: var(--ink); color: #fff; border-color: v
 .muted { color: var(--soft); font-size: .85rem; }
 #stepText { min-height: 3.2em; margin: 8px 0 4px; font-size: 1.02rem; }
 #stepText b { font-size: 1.1rem; }
-#counts { display: grid; grid-auto-flow: column; grid-auto-columns: 1fr; gap: 4px; margin: 6px 0; font-size: .82rem; text-align: center; }
-#counts div { border: 1px solid var(--line); border-radius: 8px; padding: 3px 2px; }
+#counts { display: grid; grid-auto-flow: column; grid-auto-columns: minmax(0, 1fr); gap: 4px; margin: 6px 0; font-size: .82rem; text-align: center; }
+#counts div { border: 1px solid var(--line); border-radius: 8px; padding: 3px 2px; min-width: 0; overflow: hidden; }
+#counts .muted { white-space: nowrap; font-size: .75rem; }
 #counts b { display: block; font-size: .8rem; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 input[type=range] { width: 100%; }
 #simBtns button[aria-pressed=true] { background: #fff; color: var(--soft); text-decoration: line-through; border-style: dashed; }
@@ -116,7 +117,8 @@ body.og > *:not(#og) { display: none !important; }
   </section>
   <section class="card" id="wind">
     <h2>2. Wind it</h2>
-    <p class="conv">Face the fingers. <b>↻ clockwise</b> = up the <b>left</b> side, over the top, down the <b>right</b>. <b>↺</b> = up the right, down the left. Between loops the string always runs <b>below</b> everyone's fingers.</p>
+    <p class="conv" id="hold"></p>
+    <p class="conv">Face the <span class="thing">finger</span>s. <b>↻ clockwise</b> = up the <b>left</b> side, over the top, down the <b>right</b>. <b>↺</b> = up the right, down the left. Between loops the string always runs <b>below</b> all the <span class="thing">finger</span>s.</p>
     <canvas id="stepCanvas" aria-label="Winding step"></canvas>
     <div id="stepText" aria-live="polite"></div>
     <input type="range" id="stepSlider" min="0" max="1" value="0" aria-label="Step">
@@ -126,13 +128,13 @@ body.og > *:not(#og) { display: none !important; }
       <button id="play">Play all</button>
       <button id="rehearseBtn">Rehearse full screen</button>
     </div>
-    <p class="muted" style="margin:8px 0 2px">Loops on each finger so far (count them as you go):</p>
+    <p class="muted" style="margin:8px 0 2px">Loops on each <span class="thing">finger</span> so far (count them as you go):</p>
     <div id="counts"></div>
     <p id="word"></p>
   </section>
   <section class="card" id="test">
     <h2>3. Test it</h2>
-    <p class="muted" style="margin:0 0 6px">Tap a name to pull that finger out. The string is worked out the same way the recipe was checked.</p>
+    <p class="muted" style="margin:0 0 6px">Tap a name to pull that <span class="thing">finger</span> out. The string is worked out the same way the recipe was checked.</p>
     <canvas id="simCanvas" aria-label="Simulator"></canvas>
     <div class="row" id="simBtns" style="margin-top:8px"></div>
     <p id="simMsg" aria-live="polite"></p>
@@ -164,7 +166,7 @@ body.og > *:not(#og) { display: none !important; }
 // Versioned module URLs: bump VERSION on every deploy. Every module in MODULES loads as name.js?v=VERSION through
 // the import map, so a page never mixes files from two deploys. tools/release.mjs sets RELEASE = true in
 // dist/index.html: a release keeps every file under r/<VERSION>/, so relative imports stay inside one deploy by path.
-const VERSION = '2026-12-14.1';
+const VERSION = '2026-12-14.2';
 const RELEASE = false;
 const MODULES = ['app', 'core', 'rules', 'thresholds', 'art', 'share', 'card', 'config'];
 function oops(err) {

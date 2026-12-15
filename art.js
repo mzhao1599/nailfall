@@ -84,7 +84,9 @@ function drawFinger(g, L, i, name, opts) {
   const fs = Math.max(11, Math.min(L.W * 0.045, L.gap * 0.26));
   g.font = `650 ${fs}px system-ui, -apple-system, "Segoe UI", sans-serif`; g.textAlign = 'center'; g.textBaseline = 'bottom';
   g.fillStyle = opts.color || INK;
-  const label = name.length > 8 && L.gap < 70 ? name.slice(0, 7) + '…' : name;
+  let label = name; // shorten to the space between fingers so long names never run into each other
+  const room = Math.max(fs * 1.6, L.gap - 6);
+  if (g.measureText(label).width > room) { const cs = Array.from(name); while (cs.length > 1 && g.measureText(cs.join('') + '…').width > room) cs.pop(); label = cs.join('') + '…'; }
   const ly = L.rowY - L.top - 6 - (opts.lift || 0);
   g.fillText(label, x, ly);
   if (opts.strike) { const w = g.measureText(label).width, ty = ly - fs * 0.4; g.strokeStyle = INK; g.lineWidth = 2; g.beginPath(); g.moveTo(x - w / 2, ty); g.lineTo(x + w / 2, ty); g.stroke(); }

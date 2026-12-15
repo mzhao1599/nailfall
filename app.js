@@ -40,7 +40,13 @@ function chips() {
   if (names.length < 4) list.push(['2 of 4 (adds people)', 'falls if any 2 of 4 leave']);
   $('chips').replaceChildren(...list.filter(([, text]) => makePlan(namesIn.value, text, { suggest: false }).ok).map(([label, text]) => Object.assign(document.createElement('button'), { textContent: label, onclick: () => { ruleIn.value = text; update(); } })));
 }
-function setMode(nails) { st.nails = nails; document.querySelectorAll('[data-mode]').forEach(x => x.setAttribute('aria-pressed', String((x.dataset.mode === 'nails') === nails))); }
+function setMode(nails) {
+  st.nails = nails;
+  document.querySelectorAll('[data-mode]').forEach(x => x.setAttribute('aria-pressed', String((x.dataset.mode === 'nails') === nails)));
+  document.querySelectorAll('.thing').forEach(x => { x.textContent = thing(); });
+  $('hold').textContent = nails ? 'Nails: in one level row, a hand apart, with room below for the mug.'
+    : 'Friends: each point one finger at you, level and side by side in a row, a hand apart. Keep still while you wind.';
+}
 document.querySelectorAll('[data-mode]').forEach(bn => bn.onclick = () => { setMode(bn.dataset.mode === 'nails'); update(true); });
 let timer;
 namesIn.oninput = ruleIn.oninput = () => { clearTimeout(timer); timer = setTimeout(() => update(false, true), 250); };
@@ -48,12 +54,19 @@ ruleIn.onblur = () => { clearTimeout(timer); update(true); }; // now add names t
 
 // typing = true while the user is mid-word: names the rule introduces are not written into the names box yet
 function update(keepStep = false, typing = false) {
-  chips();
-  const p = makePlan(namesIn.value, ruleIn.value), v = $('verdict');
+  try { show(keepStep, typing); } catch (e) { // never leave the last recipe on screen under a new rule
+    console.error('nailfall:', e);
+    show(keepStep, typing, { ok: false, msg: "Something went wrong reading that rule. Try writing it another way.", suggestions: [] });
+  }
+}
+function show(keepStep, typing, failed) {
+  if (!failed) chips();
+  const p = failed || makePlan(namesIn.value, ruleIn.value), v = $('verdict');
   history.replaceState(null, '', hashFor(namesIn.value, ruleIn.value, st.nails));
   if (p.added?.length && !typing) namesIn.value = p.names.join(', ');
   document.body.classList.toggle('refused', !p.ok);
   if (!p.ok) {
+    st.plan = null; // nothing stale to print, rehearse or replay
     v.className = 'refuse';
     v.innerHTML = `<b>No recipe.</b> ${esc(p.msg)}` + (p.suggestions.length ? '<div class="sugg">Nearest that fits:</div>' : '');
     for (const s of p.suggestions) {
@@ -67,6 +80,7 @@ function update(keepStep = false, typing = false) {
   }
   const same = st.plan && st.plan.word.join() === p.word.join() && st.plan.fingers.join() === p.fingers.join();
   st.plan = p;
+  $('status').textContent = ''; // a good recipe clears an old error note
   v.className = '';
   const verb = /^(anyone|everyone)$/.test(p.rule) || p.fingers.includes(p.rule) ? ' leaves' : '';
   v.innerHTML = `Falls if <b>${esc(p.rule)}</b>${verb}.<br><b class="big">${p.wraps} loops</b> around ${p.fingers.length} ${thing()}s. ` +
@@ -90,7 +104,7 @@ function sizeCanvases() {
 const cssW = c => c.width / Math.min(2, devicePixelRatio || 1), cssH = c => c.height / Math.min(2, devicePixelRatio || 1);
 function stepWords(p, k) { // text for "after k steps", 0 = before the first
   const thingS = thing();
-  if (k === 0) return `<b>Start:</b> tie one end of the string to the mug's handle. Hold the mug below the ${thingS}s. Tap Next for loop 1.`;
+  if (k === 0) return `<b>Start:</b> ${st.nails ? 'the nails stand in a level row' : 'friends point one finger each at you, level, side by side in a row'}. Tie one end of the string to the mug's handle and hold the mug below the ${thingS}s. Tap Next for loop 1.`;
   const x = p.word[k - 1], nm = esc(p.fingers[Math.abs(x) - 1]), cw = x > 0;
   const how = cw ? `up the <b>left</b> side of ${nm}'s ${thingS}, over the top, down the <b>right</b>` : `up the <b>right</b> side of ${nm}'s ${thingS}, over the top, down the <b>left</b>`;
   const end = k === p.wraps ? ` <b>Last loop.</b> Bring the string down and tie it to the handle too. Let go of the mug gently.` : '';
