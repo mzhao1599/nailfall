@@ -1,3 +1,5 @@
 test-out/
 dist/
 __pycache__/
+fuzz-out.json
+kill-out.json
