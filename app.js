@@ -34,22 +34,24 @@ function chips() {
   let names; try { names = parseNames(namesIn.value); } catch { names = []; }
   const n = Math.max(2, Math.min(6, names.length || 3)), a = names[0] || 'Ann', b = names[1] || 'Bob', c = names[2] || 'Cat';
   const list = [['anyone leaves', 'falls if anyone leaves'], ['everyone leaves', 'falls only if everyone leaves']];
-  if (n >= 3) list.push([`any 2 of ${n}`, `falls if any 2 of ${n} leave`]);
+  for (let k = 2; k < n - 1 || (n === 3 && k === 2); k++) if (makePlan(namesIn.value, `any ${k} of ${n}`, { suggest: false }).ok) { list.push([`any ${k} of ${n}`, `falls if any ${k} of ${n} leave`]); break; }
   if (n >= 4) list.push([`any ${n - 1} of ${n}`, `falls if any ${n - 1} of ${n} leave`]);
   list.push([`${a}, or both ${b} and ${c}`, `${a} leaves, or both ${b} and ${c} leave`]);
   if (names.length < 4) list.push(['2 of 4 (adds people)', 'falls if any 2 of 4 leave']);
-  $('chips').replaceChildren(...list.map(([label, text]) => Object.assign(document.createElement('button'), { textContent: label, onclick: () => { ruleIn.value = text; update(); } })));
+  $('chips').replaceChildren(...list.filter(([, text]) => makePlan(namesIn.value, text, { suggest: false }).ok).map(([label, text]) => Object.assign(document.createElement('button'), { textContent: label, onclick: () => { ruleIn.value = text; update(); } })));
 }
 function setMode(nails) { st.nails = nails; document.querySelectorAll('[data-mode]').forEach(x => x.setAttribute('aria-pressed', String((x.dataset.mode === 'nails') === nails))); }
 document.querySelectorAll('[data-mode]').forEach(bn => bn.onclick = () => { setMode(bn.dataset.mode === 'nails'); update(true); });
 let timer;
-namesIn.oninput = ruleIn.oninput = () => { clearTimeout(timer); timer = setTimeout(update, 250); };
+namesIn.oninput = ruleIn.oninput = () => { clearTimeout(timer); timer = setTimeout(() => update(false, true), 250); };
+ruleIn.onblur = () => { clearTimeout(timer); update(true); }; // now add names the rule introduced
 
-function update(keepStep = false) {
+// typing = true while the user is mid-word: names the rule introduces are not written into the names box yet
+function update(keepStep = false, typing = false) {
   chips();
   const p = makePlan(namesIn.value, ruleIn.value), v = $('verdict');
   history.replaceState(null, '', hashFor(namesIn.value, ruleIn.value, st.nails));
-  if (p.added?.length) namesIn.value = p.names.join(', ');
+  if (p.added?.length && !typing) namesIn.value = p.names.join(', ');
   document.body.classList.toggle('refused', !p.ok);
   if (!p.ok) {
     v.className = 'refuse';
@@ -66,7 +68,8 @@ function update(keepStep = false) {
   const same = st.plan && st.plan.word.join() === p.word.join() && st.plan.fingers.join() === p.fingers.join();
   st.plan = p;
   v.className = '';
-  v.innerHTML = `Falls if <b>${esc(p.rule)}</b>.<br><b class="big">${p.wraps} loops</b> around ${p.fingers.length} ${thing()}s. ` +
+  const verb = /^(anyone|everyone)$/.test(p.rule) || p.fingers.includes(p.rule) ? ' leaves' : '';
+  v.innerHTML = `Falls if <b>${esc(p.rule)}</b>${verb}.<br><b class="big">${p.wraps} loops</b> around ${p.fingers.length} ${thing()}s. ` +
     `Checked on all ${p.checked} ${st.nails ? 'sets of nails that could come out' : 'ways people can leave'}: <b>0 wrong</b>.` +
     (p.added.length ? `<br><span class="muted">Added ${esc(p.added.join(', '))}.</span>` : '') +
     (p.idle.length ? `<br><span class="muted">${esc(p.idle.join(', '))} ${p.idle.length > 1 ? "don't" : "doesn't"} change when it falls, so ${p.idle.length > 1 ? 'they are' : 'is'} left out.</span>` : '');
@@ -98,8 +101,9 @@ function renderSteps() {
   const p = st.plan; if (!p) return;
   const k = st.step, c = $('stepCanvas');
   draw(stepG, cssW(c), cssH(c), { fingers: p.fingers, word: p.word, nails: st.nails, upto: k, active: k - 1, t: st.t, highlight: k ? Math.abs(p.word[k - 1]) - 1 : -1 });
-  if (renderSteps.shown === p.word + '|' + k) return; // mid-animation frame: canvas only
-  renderSteps.shown = p.word + '|' + k;
+  const key = [p.word, p.fingers, st.nails, k].join('|');
+  if (renderSteps.shown === key) return; // mid-animation frame: canvas only
+  renderSteps.shown = key;
   $('stepText').innerHTML = stepWords(p, k);
   $('stepSlider').value = k;
   $('back').disabled = k === 0; $('next').disabled = k === p.wraps;
@@ -247,7 +251,16 @@ $('clipBtn').onclick = async () => {
     else { const how = await deliver(f); say(how === 'downloaded' ? `Saved ${f.name}.` : how === 'shared' ? 'Shared.' : ''); }
   } finally { bn.disabled = false; bn.textContent = 'Save drop clip'; }
 };
-$('printBtn').onclick = () => { if (!st.plan) return; fillCard($('printCard'), st.plan, st.nails, link()); print(); };
+const cardReady = () => { if (st.plan) fillCard($('printCard'), st.plan, st.nails, link()); };
+addEventListener('beforeprint', cardReady);
+$('printBtn').onclick = async () => {
+  if (!st.plan) return;
+  cardReady();
+  // pictures are data URLs; wait for them to load (not decode(), which can stall under display:none), at most 2 s
+  const loaded = [...$('printCard').querySelectorAll('img')].map(i => (i.complete ? null : new Promise(r => { i.onload = i.onerror = r; }))).filter(Boolean);
+  await Promise.race([Promise.all(loaded), new Promise(r => setTimeout(r, 2000))]);
+  print();
+};
 
 // ---------------- start ----------------
 if (!OG) start();

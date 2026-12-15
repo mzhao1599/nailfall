@@ -12,7 +12,7 @@ const KEYWORDS = new Set(['and', 'or', 'any', 'of', 'both', 'either', 'anyone', 
 const FILLER = new Set(['falls', 'fall', 'falling', 'drops', 'drop', 'dropping', 'the', 'mug', 'picture', 'frame', 'cup', 'it',
   'if', 'when', 'whenever', 'once', 'only', 'leaves', 'leave', 'leaving', 'left', 'goes', 'go', 'gone', 'lets', 'let', 'pulls',
   'pull', 'pulled', 'out', 'removes', 'remove', 'removed', 'takes', 'take', 'away', 'finger', 'fingers', 'their', 'his', 'her',
-  'does', 'do', 'is', 'are', 'people', 'friends', 'at', 'least', 'more', 'then', 'will', 'should', 'with', 'nail', 'nails']);
+  'does', 'do', 'is', 'are', 'people', 'friends', 'at', 'least', 'more', 'then', 'should', 'with', 'nail', 'nails']);
 const NEGATIVE = new Set(['not', 'nor', 'neither', 'unless', 'except', 'without', 'but', 'stays', 'stay', 'staying', 'keeps', 'holds']);
 
 export class RuleError extends Error {}
@@ -233,17 +233,17 @@ function replaceAt(a, path, node) {
 }
 
 // The one entry point. Returns {ok: true, fingers, word, wraps, rule, ...} or {ok: false, msg, suggestions}.
-export function plan(namesText, ruleIn) {
+export function plan(namesText, ruleIn, { suggest: offer = true } = {}) {
   try {
     const names0 = parseNames(namesText);
     const { ast, names, added } = parseRule(ruleIn, names0);
     const b = build(ast, names);
     const base = { names, added };
-    if (b.refuse) return { ok: false, ...base, kind: b.refuse, msg: b.msg, suggestions: b.refuse === 'people' ? suggestPeople(ast, names) : [] };
+    if (b.refuse) return { ok: false, ...base, kind: b.refuse, msg: b.msg, suggestions: b.refuse === 'people' && offer ? suggestPeople(ast, names) : [] };
     const rule = printRule(b.ast, b.fingers);
     if (b.word.length > MAX_WRAPS) {
       return { ok: false, ...base, kind: 'long', wraps: b.word.length, rule, fingers: b.fingers,
-        msg: `"${rule}" needs ${b.word.length} wraps. That is too long to wind by hand (the limit here is ${MAX_WRAPS}).`, suggestions: suggest(b.ast, b.fingers) };
+        msg: `"${rule}" needs ${b.word.length} loops. That is too long to wind by hand (the limit here is ${MAX_WRAPS}).`, suggestions: offer ? suggest(b.ast, b.fingers) : [] };
     }
     return { ok: true, ...base, rule, ast: b.ast, fingers: b.fingers, idle: b.idle, word: b.word, wraps: b.word.length, checked: b.checked, wrong: b.wrong, strategy: b.strategy, ms: b.ms,
       loops: b.fingers.map((_, j) => ({ cw: b.word.filter(x => x === j + 1).length, ccw: b.word.filter(x => x === -(j + 1)).length })) };
