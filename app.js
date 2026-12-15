@@ -19,7 +19,7 @@ if (OG) {
   document.body.append(c);
   const g = fit(c, 1200, 630), p = makePlan('Ann, Bob, Cat', 'Ann, or both Bob and Cat'), D = demo(p);
   g.fillStyle = '#fff'; g.fillRect(0, 0, 1200, 630);
-  g.save(); g.translate(560, 20); draw(g, 620, 590, { ...D.at(1.7).scene }); // the winding as the first person starts to pull out g.restore();
+  g.save(); g.translate(560, 20); draw(g, 620, 590, { ...D.at(1.7).scene }); g.restore(); // 1.7 s: the first person starts to pull out
   g.fillStyle = '#17212b'; g.font = '800 92px system-ui, -apple-system, sans-serif'; g.fillText('nail', 50, 190);
   g.fillStyle = '#c2410c'; g.fillText('fall', 50 + g.measureText('nail').width, 190);
   g.fillStyle = '#17212b'; g.font = '600 38px system-ui, sans-serif';
