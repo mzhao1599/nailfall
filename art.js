@@ -3,7 +3,7 @@
 // below the row between loops, the mug hanging under them.
 // Convention, the same everywhere: you face the fingers. Clockwise (↻) = up the LEFT side, over the top, down the RIGHT.
 export const COLORS = ['#d9480f', '#1c7ed6', '#2b8a3e', '#ae3ec9', '#e67700', '#0c8599'];
-export const INK = '#17212b', SOFT = '#5a6773', DONE = '#aab4be';
+export const INK = '#17212b', DONE = '#aab4be';
 export const CW = '↻', CCW = '↺';
 
 export function layout(W, H, n, word) {
@@ -16,7 +16,7 @@ export function layout(W, H, n, word) {
   const laneY = rowY + Math.min(H * 0.2, R + 30), mug = { x: W / 2, y: H * 0.8, s: Math.min(W * 0.11, H * 0.12) };
   // radius of each letter's loop: loops stack outward in winding order
   const count = new Array(n).fill(0), radius = word.map(x => r0 + dr * count[Math.abs(x) - 1]++);
-  const top = xs.map((_, i) => Math.max(R, ...radius.filter((_, k) => Math.abs(word[k]) === i + 1)));
+  const top = Math.max(R, ...radius);
   return { W, H, xs, R, rowY, laneY, mug, radius, gap, top };
 }
 
@@ -85,20 +85,20 @@ function drawFinger(g, L, i, name, opts) {
   g.font = `650 ${fs}px system-ui, -apple-system, "Segoe UI", sans-serif`; g.textAlign = 'center'; g.textBaseline = 'bottom';
   g.fillStyle = opts.color || INK;
   const label = name.length > 8 && L.gap < 70 ? name.slice(0, 7) + '…' : name;
-  const ly = L.rowY - Math.max(...L.top) - 6 - (opts.lift || 0);
+  const ly = L.rowY - L.top - 6 - (opts.lift || 0);
   g.fillText(label, x, ly);
   if (opts.strike) { const w = g.measureText(label).width, ty = ly - fs * 0.4; g.strokeStyle = INK; g.lineWidth = 2; g.beginPath(); g.moveTo(x - w / 2, ty); g.lineTo(x + w / 2, ty); g.stroke(); }
   g.restore();
 }
 
-// Draw a scene. s = {fingers, word, nails, upto, active, t, removed (mask), out (0..1 per finger), alpha (per letter),
+// Draw a scene. s = {fingers, word, nails, upto, active, t, out (0..1 per finger), alpha (per letter),
 // drop (px the mug has fallen), tilt, highlight (finger index), bg}
 export function draw(g, W, H, s) {
   const n = s.fingers.length, word = s.word, L = layout(W, H, n, word);
   g.save();
   g.fillStyle = s.bg || '#fff'; g.fillRect(0, 0, W, H);
   const upto = s.upto ?? word.length, alpha = s.alpha || [], drop = s.drop || 0, lw = Math.max(2, Math.min(6, W / 160));
-  const shown = [...Array(upto)].map((_, i) => i).filter(i => !((s.removed >> (Math.abs(word[i]) - 1)) & 1) && (alpha[i] ?? 1) > 0);
+  const shown = [...Array(upto)].map((_, i) => i).filter(i => (alpha[i] ?? 1) > 0);
   const active = s.active ?? -1;
   // fingers first, string over them
   s.fingers.forEach((nm, i) => {

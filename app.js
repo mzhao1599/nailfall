@@ -4,12 +4,11 @@ import { plan as makePlan, parseNames, DEFAULT_NAMES } from './rules.js';
 import { falls, cancelTrace, evalAst } from './core.js';
 import { draw, fit, COLORS, CW, CCW } from './art.js';
 import { readHash, hashFor, demo, makeClip, deliver } from './share.js';
-import { fillCard } from './card.js';
+import { fillCard, esc } from './card.js';
 import { SITE_URL } from './config.js';
 
 const $ = id => document.getElementById(id);
-const esc = s => String(s).replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' })[c]);
-const st = { plan: null, nails: false, step: 0, t: 1, removed: 0, simAlpha: null, simDrop: 0, simTilt: 0, simOut: [], playing: false };
+const st = { plan: null, nails: false, step: 0, t: 1, removed: 0, simAlpha: null, simDrop: 0, simTilt: 0, simOut: [] };
 const thing = () => (st.nails ? 'nail' : 'finger');
 
 // ---------------- og card (?og): 1200 x 630 for a headless screenshot ----------------
@@ -20,7 +19,7 @@ if (OG) {
   document.body.append(c);
   const g = fit(c, 1200, 630), p = makePlan('Ann, Bob, Cat', 'Ann, or both Bob and Cat'), D = demo(p);
   g.fillStyle = '#fff'; g.fillRect(0, 0, 1200, 630);
-  g.save(); g.translate(560, 20); draw(g, 620, 590, { ...D.at(T_OG(D)).scene }); g.restore();
+  g.save(); g.translate(560, 20); draw(g, 620, 590, { ...D.at(1.7).scene }); // the winding as the first person starts to pull out g.restore();
   g.fillStyle = '#17212b'; g.font = '800 92px system-ui, -apple-system, sans-serif'; g.fillText('nail', 50, 190);
   g.fillStyle = '#c2410c'; g.fillText('fall', 50 + g.measureText('nail').width, 190);
   g.fillStyle = '#17212b'; g.font = '600 38px system-ui, sans-serif';
@@ -28,7 +27,6 @@ if (OG) {
   g.fillStyle = '#5a6773'; g.font = '500 28px system-ui, sans-serif';
   g.fillText('"Ann, or both Bob and Cat"', 50, 470); g.fillText(SITE_URL, 50, 560);
 }
-function T_OG() { return 1.4 + 0.3; } // the hanging winding, Ann just starting to pull out
 
 // ---------------- rule input ----------------
 const namesIn = $('names'), ruleIn = $('ruleIn');
@@ -42,11 +40,8 @@ function chips() {
   if (names.length < 4) list.push(['2 of 4 (adds people)', 'falls if any 2 of 4 leave']);
   $('chips').replaceChildren(...list.map(([label, text]) => Object.assign(document.createElement('button'), { textContent: label, onclick: () => { ruleIn.value = text; update(); } })));
 }
-document.querySelectorAll('[data-mode]').forEach(bn => bn.onclick = () => {
-  st.nails = bn.dataset.mode === 'nails';
-  document.querySelectorAll('[data-mode]').forEach(x => x.setAttribute('aria-pressed', String(x === bn)));
-  update(true);
-});
+function setMode(nails) { st.nails = nails; document.querySelectorAll('[data-mode]').forEach(x => x.setAttribute('aria-pressed', String((x.dataset.mode === 'nails') === nails))); }
+document.querySelectorAll('[data-mode]').forEach(bn => bn.onclick = () => { setMode(bn.dataset.mode === 'nails'); update(true); });
 let timer;
 namesIn.oninput = ruleIn.oninput = () => { clearTimeout(timer); timer = setTimeout(update, 250); };
 
@@ -72,7 +67,7 @@ function update(keepStep = false) {
   st.plan = p;
   v.className = '';
   v.innerHTML = `Falls if <b>${esc(p.rule)}</b>.<br><b class="big">${p.wraps} loops</b> around ${p.fingers.length} ${thing()}s. ` +
-    `Checked on all ${p.checked} ways people can leave: <b>0 wrong</b>.` +
+    `Checked on all ${p.checked} ${st.nails ? 'sets of nails that could come out' : 'ways people can leave'}: <b>0 wrong</b>.` +
     (p.added.length ? `<br><span class="muted">Added ${esc(p.added.join(', '))}.</span>` : '') +
     (p.idle.length ? `<br><span class="muted">${esc(p.idle.join(', '))} ${p.idle.length > 1 ? "don't" : "doesn't"} change when it falls, so ${p.idle.length > 1 ? 'they are' : 'is'} left out.</span>` : '');
   if (!same || !keepStep) { st.step = 0; st.t = 1; resetSim(); }
@@ -103,6 +98,8 @@ function renderSteps() {
   const p = st.plan; if (!p) return;
   const k = st.step, c = $('stepCanvas');
   draw(stepG, cssW(c), cssH(c), { fingers: p.fingers, word: p.word, nails: st.nails, upto: k, active: k - 1, t: st.t, highlight: k ? Math.abs(p.word[k - 1]) - 1 : -1 });
+  if (renderSteps.shown === p.word + '|' + k) return; // mid-animation frame: canvas only
+  renderSteps.shown = p.word + '|' + k;
   $('stepText').innerHTML = stepWords(p, k);
   $('stepSlider').value = k;
   $('back').disabled = k === 0; $('next').disabled = k === p.wraps;
@@ -170,8 +167,8 @@ addEventListener('keydown', e => {
 });
 
 // ---------------- simulator ----------------
-let simAnim = 0;
-function resetSim() { cancelAnimationFrame(simAnim); st.removed = 0; st.simAlpha = null; st.simDrop = 0; st.simTilt = 0; st.simOut = []; $('simMsg').textContent = ''; $('simMsg').className = ''; }
+let simAnim = 0, simMsgTimer = 0;
+function resetSim() { cancelAnimationFrame(simAnim); clearTimeout(simMsgTimer); st.removed = 0; st.simAlpha = null; st.simDrop = 0; st.simTilt = 0; st.simOut = []; $('simMsg').textContent = ''; $('simMsg').className = ''; }
 function simButtons() {
   const p = st.plan;
   $('simBtns').replaceChildren(...p.fingers.map((nm, j) => {
@@ -193,6 +190,12 @@ function toggle(j) {
   const tr = cancelTrace(p.word, m), outT = p.fingers.map((_, q) => ((m >> q) & 1 ? 1 : 0)), outF = p.fingers.map((_, q) => ((before >> q) & 1 ? 1 : 0));
   const who = p.fingers.filter((_, q) => (m >> q) & 1);
   const msg = $('simMsg'); msg.textContent = ''; msg.className = '';
+  clearTimeout(simMsgTimer); // the verdict comes on a timer, not the animation (rAF stops in a background tab)
+  simMsgTimer = setTimeout(() => {
+    msg.className = f ? 'falls' : 'hangs';
+    msg.textContent = (who.length ? `${who.join(', ')} out: ` : 'Everyone in: ') + (f ? 'the string slides off and the mug falls.' : `it still hangs (${tr.left.length} loops can't come undone).`) +
+      ` The rule says ${rule ? 'fall' : 'hang'} ${rule === f ? '✓' : '✗'}`;
+  }, matchMedia('(prefers-reduced-motion: reduce)').matches ? 0 : 1200);
   const reduce = matchMedia('(prefers-reduced-motion: reduce)').matches, t0 = performance.now(), d = 0.7 / Math.max(1, tr.pairs.length);
   const tick = () => {
     const u = reduce ? 9 : (performance.now() - t0) / 1000, e = Math.min(1, u / 0.35);
@@ -202,18 +205,14 @@ function toggle(j) {
     st.simAlpha = a;
     const tf = u - 1.2; st.simDrop = f && tf > 0 ? Math.min(cssH($('simCanvas')), 900 * tf * tf) : 0; st.simTilt = f && tf > 0 ? Math.min(0.5, tf) : 0;
     renderSim();
-    if (u > 1.2 && !msg.textContent) {
-      msg.className = f ? 'falls' : 'hangs';
-      msg.textContent = (who.length ? `${who.join(', ')} out: ` : 'Everyone in: ') + (f ? 'the string slides off and the mug falls.' : `it still hangs (${tr.left.length} loops can't come undone).`) +
-        ` The rule says ${rule ? 'fall' : 'hang'} ${rule === f ? '✓' : '✗'}`;
-    }
     if (u < 2.4) simAnim = requestAnimationFrame(tick);
   };
   tick();
 }
 
 // ---------------- hero: the drop demo, looping ----------------
-let heroAnim = 0, heroStart = 0;
+let heroAnim = 0, heroStart = 0, heroSeen = true;
+new IntersectionObserver(([e]) => { heroSeen = e.isIntersecting; if (heroSeen && st.plan && !document.body.classList.contains('refused')) startHero(); else cancelAnimationFrame(heroAnim); }).observe($('heroCanvas'));
 function startHero() {
   cancelAnimationFrame(heroAnim);
   const p = st.plan, D = demo(p), c = $('heroCanvas');
@@ -224,7 +223,7 @@ function startHero() {
     const { scene, caption } = D.at(Math.min(t, D.total));
     draw(heroG, cssW(c), cssH(c), { ...scene, nails: st.nails });
     if ($('heroCap').textContent !== caption) $('heroCap').textContent = caption;
-    if (!reduce) heroAnim = requestAnimationFrame(tick);
+    if (!reduce && heroSeen) heroAnim = requestAnimationFrame(tick);
   };
   tick();
 }
@@ -255,8 +254,8 @@ if (!OG) start();
 function start() {
 const h = readHash();
 if (h.rule) { namesIn.value = h.names || ''; ruleIn.value = h.rule; }
-if (h.nails) { st.nails = true; document.querySelectorAll('[data-mode]').forEach(x => x.setAttribute('aria-pressed', String(x.dataset.mode === 'nails'))); }
-addEventListener('hashchange', () => { const q = readHash(); if (q.rule && (q.rule !== ruleIn.value || (q.names || '') !== namesIn.value)) { namesIn.value = q.names || ''; ruleIn.value = q.rule; update(); } });
+setMode(h.nails);
+addEventListener('hashchange', () => { const q = readHash(); if (q.rule && (q.rule !== ruleIn.value || (q.names || '') !== namesIn.value || q.nails !== st.nails)) { namesIn.value = q.names || ''; ruleIn.value = q.rule; setMode(q.nails); update(); } });
 let lastW = 0;
 new ResizeObserver(() => { const w = $('stepCanvas').clientWidth; if (w && w !== lastW) { lastW = w; sizeCanvases(); if (st.plan) { renderSteps(); renderSim(); startHero(); } } }).observe(document.body);
 sizeCanvases();

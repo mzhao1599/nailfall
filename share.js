@@ -23,7 +23,7 @@ export function demo(plan) {
   for (const o of demoOrder(plan.fingers, w, falls)) {
     const after = vis.filter(i => Math.abs(w[i]) - 1 !== o.who), st = [], pairs = [];
     for (const i of after) { if (st.length && w[st[st.length - 1]] === -w[i]) pairs.push([st.pop(), i]); else st.push(i); }
-    steps.push({ ...o, before: vis, pairs });
+    steps.push({ ...o, before: new Set(vis), pairs });
     vis = st;
   }
   const total = T_IN + steps.length * T_STEP + T_DROP;
@@ -35,7 +35,7 @@ export function demo(plan) {
     if (t >= T_IN && j >= 0) {
       const s = steps[j], u = t - T_IN - j * T_STEP, name = plan.fingers[s.who];
       for (let q = 0; q < j; q++) out[steps[q].who] = 1;
-      w.forEach((_, i) => { if (!s.before.includes(i)) alpha[i] = 0; });
+      w.forEach((_, i) => { if (!s.before.has(i)) alpha[i] = 0; });
       out[s.who] = ease(u / 0.45);
       w.forEach((x, i) => { if (Math.abs(x) - 1 === s.who) alpha[i] = Math.min(alpha[i], 1 - out[s.who]); });
       const d = 0.8 / Math.max(1, s.pairs.length);

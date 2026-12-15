@@ -1,6 +1,6 @@
 // Plain-words rules -> verified recipe. One pipeline for everything (typed rule, chips, share links, simulator):
 // names text + rule text -> AST -> truth table -> core.solve (exhaustive check) -> wrap cap -> recipe or refusal.
-import { solve, truthTable, support, falls } from './core.js';
+import { solve, truthTable, support } from './core.js';
 
 export const MAX_WRAPS = 40;   // longer recipes are refused with the nearest smaller rule
 export const MAX_PEOPLE = 6;   // 7 people "anyone leaves" already needs 52 wraps
@@ -166,41 +166,33 @@ export function printRule(a, names, top = true) {
   if (everyone(a.of)) return `any ${a.k} of ${names.length}`;
   return `any ${a.k} of (${a.of.map(c => printRule(c, names, false)).join(', ')})`;
 }
-export const ruleText = (a, names) => printRule(a, names);
 
-// relabel the AST onto the fingers that matter (in names order)
-function relabel(a, map) {
-  if (a.v !== undefined) return { v: map.get(a.v) };
-  if (a.c !== undefined) return a;
-  if (a.and) return { and: a.and.map(c => relabel(c, map)) };
-  if (a.or) return { or: a.or.map(c => relabel(c, map)) };
-  return { k: a.k, of: a.of.map(c => relabel(c, map)) };
-}
-const fix = (a, j, val) => {
-  if (a.v !== undefined) return a.v === j ? { c: val } : a;
-  if (a.c !== undefined) return a;
-  if (a.and) return { and: a.and.map(c => fix(c, j, val)) };
-  if (a.or) return { or: a.or.map(c => fix(c, j, val)) };
-  return { k: a.k, of: a.of.map(c => fix(c, j, val)) };
-};
+// one structural map over the AST; leaf(v) replaces each {v}
+const mapAst = (a, leaf) => a.v !== undefined ? leaf(a.v) : a.c !== undefined ? a
+  : a.and ? { and: a.and.map(c => mapAst(c, leaf)) } : a.or ? { or: a.or.map(c => mapAst(c, leaf)) } : { k: a.k, of: a.of.map(c => mapAst(c, leaf)) };
+const relabel = (a, map) => mapAst(a, v => ({ v: map.get(v) }));
+const fix = (a, j, val) => mapAst(a, v => (v === j ? { c: val } : { v }));
+// fingers the rule names, in index order
+function usedFingers(a) { const u = new Set(); (function walk(x) { if (x.v !== undefined) u.add(x.v); (x.and || x.or || x.of || []).forEach(walk); })(a); return [...u].sort((p, q) => p - q); }
 
 // Core of plan(): rule AST over `names` -> verified recipe over the fingers that matter, uncapped.
 function build(ast, names) {
-  const n0 = names.length;
-  if (n0 > 16) return { refuse: 'people', msg: `At most ${MAX_PEOPLE} people.` };
   ast = simplify(ast);
   if (ast.c !== undefined) return { refuse: 'constant', msg: ast.c ? 'That rule is always true, so the mug would never hang.' : 'That rule can never come true, so no winding is needed: just hang the mug on a hook.' };
-  const used = new Set(); (function walk(a) { if (a.v !== undefined) used.add(a.v); (a.and || a.or || a.of || []).forEach(walk); })(ast);
-  if (used.size > MAX_PEOPLE) return { refuse: 'people', msg: `That rule uses ${used.size} people; the most is ${MAX_PEOPLE} (7 already needs 52 wraps).` };
-  const idx = [...used].sort((a, b) => a - b), map = new Map(idx.map((v, j) => [v, j]));
+  const idx = usedFingers(ast);
+  if (idx.length > MAX_PEOPLE) return { refuse: 'people', msg: `That rule uses ${idx.length} people; the most is ${MAX_PEOPLE} (7 already needs 52 wraps).` };
+  const map = new Map(idx.map((v, j) => [v, j]));
   let fingers = idx.map(j => names[j]), local = relabel(ast, map);
   // drop people whose leaving never matters ("Ann or (Ann and Bob)": Bob)
   const sup = support(truthTable(local, fingers.length), fingers.length);
   const idle = fingers.filter((_, j) => !sup.includes(j));
-  if (idle.length) { const m2 = new Map(sup.map((v, j) => [v, j])); for (const j of fingers.map((_, j) => j).filter(j => !sup.includes(j)).reverse()) local = simplify(fix(local, j, false)); local = relabel(local, m2); fingers = sup.map(j => fingers[j]); }
+  if (idle.length) { // their leaving never matters, so "never leaves" is the same rule
+    local = relabel(simplify(mapAst(local, v => (sup.includes(v) ? { v } : { c: false }))), new Map(sup.map((v, j) => [v, j])));
+    fingers = sup.map(j => fingers[j]);
+  }
   const n = fingers.length, t0 = performance.now(), r = solve(local, n), ms = performance.now() - t0;
   if (r.error) return { refuse: 'unverified', msg: 'No winding passed the check for this rule.' };
-  return { ast: local, fingers, idle: [...idle, ...names.filter((_, j) => !used.has(j))], word: r.word, strategy: r.strategy, checked: r.checked, wrong: r.wrong, ms };
+  return { ast: local, fingers, idle: [...idle, ...names.filter((_, j) => !idx.includes(j))], word: r.word, strategy: r.strategy, checked: r.checked, wrong: r.wrong, ms };
 }
 
 // Nearest smaller rules for a refused one: one step = one person drops out, or one "any k" asks for one more. Breadth
@@ -212,7 +204,7 @@ function suggest(ast, fingers) {
     const next = [];
     for (const { ast: a, fingers: f } of layer) {
       const nb = [];
-      f.forEach((_, j) => { const g = f.filter((__, q) => q !== j), m = new Map(g.map((_, q) => [q < j ? q : q + 1, q])); m.set(j, -1); nb.push({ ast: relabelDrop(simplify(fix(a, j, false)), m), fingers: g, kind: 'drop' }); });
+      f.forEach((_, j) => { const g = f.filter((__, q) => q !== j), m = new Map(g.map((_, q) => [q < j ? q : q + 1, q])); nb.push({ ast: relabel(simplify(fix(a, j, false)), m), fingers: g, kind: 'drop' }); });
       (function bump(node, path) {
         if (node.k !== undefined && node.k < node.of.length) nb.push({ ast: replaceAt(a, path, { k: node.k + 1, of: node.of }), fingers: f, kind: 'raise' });
         (node.and || node.or || node.of || []).forEach((c, q) => bump(c, [...path, q]));
@@ -222,7 +214,7 @@ function suggest(ast, fingers) {
         if (seen.has(key)) continue; seen.add(key);
         const b = build(s.ast, s.fingers);
         if (b.refuse === 'constant') continue;
-        if (b.word && b.word.length <= MAX_WRAPS) out.push({ names: b.fingers, rule: ruleText(b.ast, b.fingers), wraps: b.word.length, kind: s.kind, ast: b.ast, word: b.word });
+        if (b.word && b.word.length <= MAX_WRAPS) out.push({ names: b.fingers, rule: printRule(b.ast, b.fingers), wraps: b.word.length, kind: s.kind, ast: b.ast, word: b.word });
         else if (b.word) next.push(s);
       }
     }
@@ -233,13 +225,6 @@ function suggest(ast, fingers) {
   for (const s of out) if (!kinds.has(s.kind) && !pick.some(p => p.rule === s.rule && p.names.join() === s.names.join())) { pick.push(s); kinds.add(s.kind); }
   return pick.slice(0, 2);
 }
-function relabelDrop(a, m) {
-  if (a.c !== undefined) return a;
-  if (a.v !== undefined) return { v: m.get(a.v) };
-  if (a.and) return { and: a.and.map(c => relabelDrop(c, m)) };
-  if (a.or) return { or: a.or.map(c => relabelDrop(c, m)) };
-  return { k: a.k, of: a.of.map(c => relabelDrop(c, m)) };
-}
 function replaceAt(a, path, node) {
   if (!path.length) return node;
   const [q, ...rest] = path, key = a.and ? 'and' : a.or ? 'or' : 'of';
@@ -248,14 +233,14 @@ function replaceAt(a, path, node) {
 }
 
 // The one entry point. Returns {ok: true, fingers, word, wraps, rule, ...} or {ok: false, msg, suggestions}.
-export function plan(namesText, ruleText_) {
+export function plan(namesText, ruleIn) {
   try {
     const names0 = parseNames(namesText);
-    const { ast, names, added } = parseRule(ruleText_, names0);
+    const { ast, names, added } = parseRule(ruleIn, names0);
     const b = build(ast, names);
     const base = { names, added };
     if (b.refuse) return { ok: false, ...base, kind: b.refuse, msg: b.msg, suggestions: b.refuse === 'people' ? suggestPeople(ast, names) : [] };
-    const rule = ruleText(b.ast, b.fingers);
+    const rule = printRule(b.ast, b.fingers);
     if (b.word.length > MAX_WRAPS) {
       return { ok: false, ...base, kind: 'long', wraps: b.word.length, rule, fingers: b.fingers,
         msg: `"${rule}" needs ${b.word.length} wraps. That is too long to wind by hand (the limit here is ${MAX_WRAPS}).`, suggestions: suggest(b.ast, b.fingers) };
@@ -269,14 +254,10 @@ export function plan(namesText, ruleText_) {
 }
 // too many people: keep the first MAX_PEOPLE the rule uses
 function suggestPeople(ast, names) {
-  let a = simplify(ast); const used = []; (function walk(x) { if (x.v !== undefined && !used.includes(x.v)) used.push(x.v); (x.and || x.or || x.of || []).forEach(walk); })(a);
-  used.sort((p, q) => p - q);
+  let a = simplify(ast); const used = usedFingers(a);
   for (const j of used.slice(MAX_PEOPLE)) a = fix(a, j, false);
-  const keep = used.slice(0, MAX_PEOPLE), b = build(relabelDrop(simplify(a), new Map(keep.map((v, q) => [v, q]))), keep.map(j => names[j]));
+  const keep = used.slice(0, MAX_PEOPLE), b = build(relabel(simplify(a), new Map(keep.map((v, q) => [v, q]))), keep.map(j => names[j]));
   if (!b.word) return [];
-  if (b.word.length <= MAX_WRAPS) return [{ names: b.fingers, rule: ruleText(b.ast, b.fingers), wraps: b.word.length, kind: 'drop', ast: b.ast, word: b.word }];
+  if (b.word.length <= MAX_WRAPS) return [{ names: b.fingers, rule: printRule(b.ast, b.fingers), wraps: b.word.length, kind: 'drop', ast: b.ast, word: b.word }];
   return suggest(b.ast, b.fingers);
 }
-
-// For the simulator and tests: does the mug fall with these fingers out? (same check as verify)
-export const fallsWith = (word, outMask) => falls(word, outMask);
