@@ -209,7 +209,7 @@ function toggle(j) {
   clearTimeout(simMsgTimer); // the verdict comes on a timer, not the animation (rAF stops in a background tab)
   simMsgTimer = setTimeout(() => {
     msg.className = f ? 'falls' : 'hangs';
-    msg.textContent = (who.length ? `${who.join(', ')} out: ` : st.nails ? 'All nails in: ' : 'Everyone in: ') + (f ? 'the string slides off and the mug falls.' : `it still hangs (${tr.left.length} loops can't come undone).`) +
+    msg.textContent = (who.length ? `${who.join(', ')} out: ` : st.nails ? 'All nails in: ' : 'Everyone in: ') + (f ? 'the string slides off and the mug falls.' : `it still hangs (${tr.left.length} ${tr.left.length === 1 ? 'loop' : 'loops'} can't come undone).`) +
       ` The rule says ${rule ? 'fall' : 'hang'} ${rule === f ? '✓' : '✗'}`;
   }, matchMedia('(prefers-reduced-motion: reduce)').matches ? 0 : 1200);
   const reduce = matchMedia('(prefers-reduced-motion: reduce)').matches, t0 = performance.now(), d = 0.7 / Math.max(1, tr.pairs.length);
