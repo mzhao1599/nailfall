@@ -1,0 +1,185 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Nailfall: wind a string so the mug falls exactly when your rule comes true</title>
+<meta name="description" content="Type your friends' names and a rule like &quot;falls if any 2 of 4 leave&quot;. Get a string-winding recipe around their fingers that drops a hanging mug exactly when the rule comes true. Every recipe is checked on every way people can leave.">
+<!-- Social card. Crawlers don't run JS, so the address is written out here. og.png is the page's own ?og render
+     (1200 x 630); tools/release.mjs also copies it to the dist root. -->
+<meta property="og:type" content="website">
+<meta property="og:site_name" content="Nailfall">
+<meta property="og:title" content="Nailfall: the mug falls exactly when your rule comes true">
+<meta property="og:description" content="Type friends' names and a rule. Get a string-winding recipe around their fingers: pull out the right fingers and the mug drops. Checked on every combination.">
+<meta property="og:url" content="https://maxzhao.us/nailfall/">
+<meta property="og:image" content="https://maxzhao.us/nailfall/og.png">
+<meta property="og:image:width" content="1200">
+<meta property="og:image:height" content="630">
+<meta property="og:image:alt" content="Nailfall title beside a drawing of string wound around Ann, Bob and Cat's fingers: Bob has pulled out and the mug still hangs">
+<link rel="canonical" href="https://maxzhao.us/nailfall/">
+<link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 32 32'%3E%3Ccircle cx='9' cy='8' r='4' fill='%23d9480f'/%3E%3Ccircle cx='23' cy='8' r='4' fill='%231c7ed6'/%3E%3Cpath d='M16 26V16C9 16 4 14 4 8s5-6 5-6M16 16c7 0 12-2 12-8s-5-6-5-6' stroke='%2317212b' stroke-width='2' fill='none'/%3E%3Crect x='11' y='24' width='10' height='7' rx='2' fill='%23f3d9b1' stroke='%2317212b'/%3E%3C/svg%3E">
+<meta name="twitter:card" content="summary_large_image">
+<meta name="twitter:title" content="Nailfall: the mug falls exactly when your rule comes true">
+<meta name="twitter:description" content="Type friends' names and a rule. Get a string-winding recipe around their fingers that drops the mug exactly when the rule says.">
+<meta name="twitter:image" content="https://maxzhao.us/nailfall/og.png">
+<style>
+:root { --ink: #17212b; --soft: #5a6773; --line: #d5dde4; --bg: #f5f7f9; --card: #fff; --acc: #c2410c; --acc2: #9a3412; --ok: #2b8a3e; --no: #c92a2a; }
+* { box-sizing: border-box; }
+body { margin: 0; font: 16px/1.4 system-ui, -apple-system, "Segoe UI", sans-serif; color: var(--ink); background: var(--bg); }
+header { padding: 14px 16px 4px; max-width: 1180px; margin: 0 auto; }
+h1 { margin: 0; font-size: 1.6rem; letter-spacing: -0.01em; }
+h1 span { color: var(--acc); }
+.sub { margin: 2px 0 0; color: var(--soft); font-size: .95rem; }
+main { display: grid; grid-template-columns: minmax(0, 1fr); gap: 12px; padding: 8px 12px 20px; max-width: 1180px; margin: 0 auto; }
+@media (min-width: 900px) { main { grid-template-columns: minmax(0, 1fr) minmax(0, 1fr); align-items: start; } #hero, #rule { grid-column: 1; } #wind { grid-column: 2; grid-row: 1 / span 3; } }
+.card { background: var(--card); border: 1px solid var(--line); border-radius: 12px; padding: 12px; }
+.card h2 { margin: 0 0 8px; font-size: 1.05rem; }
+canvas { display: block; width: 100%; border-radius: 10px; }
+label { display: block; font-size: .85rem; font-weight: 600; color: var(--soft); margin: 6px 0 3px; }
+input[type=text] { width: 100%; font: inherit; padding: 9px 10px; border: 1px solid var(--line); border-radius: 9px; background: #fff; color: var(--ink); }
+input[type=text]:focus { outline: 2px solid #1c7ed6; outline-offset: 1px; }
+.row { display: flex; gap: 6px; align-items: center; flex-wrap: wrap; }
+button { font: inherit; font-size: .92rem; font-weight: 600; border-radius: 9px; padding: 8px 12px; border: 1px solid var(--line); background: #fff; color: var(--ink); cursor: pointer; min-height: 40px; }
+button:disabled { opacity: .45; cursor: default; }
+button.go { background: var(--acc); color: #fff; border-color: var(--acc); }
+button.go:active { background: var(--acc2); }
+button[aria-pressed=true] { background: var(--ink); color: #fff; border-color: var(--ink); }
+.chips { display: flex; gap: 6px; overflow-x: auto; padding: 8px 0 2px; scrollbar-width: none; }
+.chips button { flex: none; border-radius: 999px; font-weight: 500; min-height: 34px; padding: 5px 12px; }
+#verdict { margin: 10px 0 0; padding: 9px 11px; border-radius: 9px; background: #eef6f0; font-size: .93rem; }
+#verdict.refuse { background: #fff4e6; }
+#verdict b.big { font-size: 1.15rem; }
+#verdict .sugg { margin-top: 6px; }
+.muted { color: var(--soft); font-size: .85rem; }
+#stepText { min-height: 3.2em; margin: 8px 0 4px; font-size: 1.02rem; }
+#stepText b { font-size: 1.1rem; }
+#counts { display: grid; grid-auto-flow: column; grid-auto-columns: 1fr; gap: 4px; margin: 6px 0; font-size: .82rem; text-align: center; }
+#counts div { border: 1px solid var(--line); border-radius: 8px; padding: 3px 2px; }
+#counts b { display: block; font-size: .8rem; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+input[type=range] { width: 100%; }
+#simBtns button[aria-pressed=true] { background: #fff; color: var(--soft); text-decoration: line-through; border-style: dashed; }
+#simMsg { font-weight: 650; margin: 6px 0 0; min-height: 1.5em; }
+#simMsg.falls { color: var(--no); } #simMsg.hangs { color: var(--ok); }
+#word { font-family: ui-monospace, Menlo, monospace; font-size: .85rem; word-break: break-word; color: var(--soft); }
+.conv { font-size: .85rem; background: #f1f3f5; border-radius: 8px; padding: 6px 9px; margin: 6px 0; }
+footer { max-width: 1180px; margin: 0 auto; padding: 4px 16px 24px; color: var(--soft); font-size: .85rem; }
+footer a { color: inherit; }
+#status:empty { display: none; }
+#status { position: fixed; left: 8px; right: 8px; bottom: 8px; background: var(--ink); color: #fff; padding: 9px 12px; border-radius: 9px; font-size: .9rem; z-index: 30; }
+/* rehearsal: full screen, tap anywhere for the next step */
+#rehearse { position: fixed; inset: 0; z-index: 20; background: #fff; display: none; flex-direction: column; padding: 10px; gap: 8px; user-select: none; }
+#rehearse.on { display: flex; }
+#rehearse .top { display: flex; justify-content: space-between; align-items: center; gap: 6px; }
+#rhCanvas { flex: 1; min-height: 0; }
+#rhText { font-size: 1.35rem; font-weight: 600; min-height: 3.4em; text-align: center; }
+#rhCheck { display: none; font-size: 1.05rem; background: #fff4e6; border-radius: 10px; padding: 10px; }
+#rhCheck.on { display: block; }
+#rehearse .nav { display: grid; grid-template-columns: 1fr 2fr; gap: 8px; }
+#rehearse .nav button { min-height: 56px; font-size: 1.1rem; }
+#printCard { display: none; }
+.refused #hero, .refused #wind, .refused #test, .refused #share { display: none; }
+@media print {
+  body > *:not(#printCard) { display: none !important; }
+  #printCard { display: block; font-size: 11pt; color: #000; }
+  #printCard h1 { font-size: 18pt; }
+  #printCard .steps { display: grid; grid-template-columns: repeat(4, 1fr); gap: 6px; }
+  #printCard figure { margin: 0; break-inside: avoid; border: 1px solid #999; border-radius: 6px; padding: 3px; }
+  #printCard figcaption { font-size: 9pt; font-weight: 600; }
+  #printCard img { width: 100%; display: block; }
+  #printCard table { border-collapse: collapse; } #printCard td, #printCard th { border: 1px solid #999; padding: 2px 8px; }
+}
+body.og { background: #fff; }
+body.og > *:not(#og) { display: none !important; }
+</style>
+</head>
+<body>
+<header>
+  <h1>nail<span>fall</span></h1>
+  <p class="sub">Wind one string around your friends' fingers. Pull the right fingers out and the mug drops; pull the wrong ones and it hangs on.</p>
+</header>
+<main>
+  <section class="card" id="hero" aria-label="Demo">
+    <canvas id="heroCanvas" aria-label="Animation: people pull their fingers out one by one; the mug falls when the rule comes true"></canvas>
+    <p class="muted" id="heroCap" aria-live="polite"></p>
+  </section>
+  <section class="card" id="rule">
+    <h2>1. Who, and when should it fall?</h2>
+    <label for="names">Friends' names (or nail labels)</label>
+    <input type="text" id="names" value="Ann, Bob, Cat" autocomplete="off" spellcheck="false">
+    <label for="ruleIn">The mug falls if…</label>
+    <input type="text" id="ruleIn" value="Ann leaves, or both Bob and Cat leave" autocomplete="off">
+    <div class="chips" id="chips" aria-label="Example rules"></div>
+    <div class="row" role="group" aria-label="Wind around" style="margin-top:6px">
+      <span class="muted">Wind around</span><button class="small" data-mode="fingers" aria-pressed="true">fingers</button><button class="small" data-mode="nails" aria-pressed="false">nails</button>
+    </div>
+    <div id="verdict" aria-live="polite"></div>
+  </section>
+  <section class="card" id="wind">
+    <h2>2. Wind it</h2>
+    <p class="conv">Face the fingers. <b>↻ clockwise</b> = up the <b>left</b> side, over the top, down the <b>right</b>. <b>↺</b> = up the right, down the left. Between loops the string always runs <b>below</b> everyone's fingers.</p>
+    <canvas id="stepCanvas" aria-label="Winding step"></canvas>
+    <div id="stepText" aria-live="polite"></div>
+    <input type="range" id="stepSlider" min="0" max="1" value="0" aria-label="Step">
+    <div class="row">
+      <button id="back" aria-label="Previous step">◀ Back</button>
+      <button id="next" class="go" aria-label="Next step">Next ▶</button>
+      <button id="play">Play all</button>
+      <button id="rehearseBtn">Rehearse full screen</button>
+    </div>
+    <p class="muted" style="margin:8px 0 2px">Loops on each finger so far (count them as you go):</p>
+    <div id="counts"></div>
+    <p id="word"></p>
+  </section>
+  <section class="card" id="test">
+    <h2>3. Test it</h2>
+    <p class="muted" style="margin:0 0 6px">Tap a name to pull that finger out. The string is worked out the same way the recipe was checked.</p>
+    <canvas id="simCanvas" aria-label="Simulator"></canvas>
+    <div class="row" id="simBtns" style="margin-top:8px"></div>
+    <p id="simMsg" aria-live="polite"></p>
+  </section>
+  <section class="card" id="share">
+    <h2>4. Share</h2>
+    <div class="row">
+      <button id="copyLink" class="go">Copy link</button>
+      <button id="clipBtn">Save drop clip</button>
+      <button id="printBtn">Print recipe card</button>
+    </div>
+    <p class="muted" id="shareMsg" aria-live="polite"></p>
+  </section>
+</main>
+<footer>
+  The maths is the picture-hanging puzzle of Demaine, Demaine, Minsky, Mitchell, Rivest and Pătraşcu (2012): loops are letters in a free group, and the mug falls when the word cancels to nothing. Every recipe here is checked on every set of people who could leave before it is shown. Real string can still slip: wind snugly and rehearse first.
+  Code: <a href="https://github.com/mzhao1599/nailfall">github.com/mzhao1599/nailfall</a>
+</footer>
+<div id="rehearse" role="dialog" aria-modal="true" aria-label="Rehearsal">
+  <div class="top"><b id="rhStep"></b><span class="row"><button id="rhSpeak" aria-pressed="false">Read aloud</button><button id="rhExit">Close</button></span></div>
+  <canvas id="rhCanvas"></canvas>
+  <div id="rhCheck"></div>
+  <div id="rhText"></div>
+  <div class="nav"><button id="rhBack">◀ Back</button><button id="rhNext" class="go">Next ▶ (or tap anywhere)</button></div>
+</div>
+<div id="printCard"></div>
+<div id="status" role="status"></div>
+<script>
+// Versioned module URLs: bump VERSION on every deploy. Every module in MODULES loads as name.js?v=VERSION through
+// the import map, so a page never mixes files from two deploys. tools/release.mjs sets RELEASE = true in
+// dist/index.html: a release keeps every file under r/<VERSION>/, so relative imports stay inside one deploy by path.
+const VERSION = '2026-12-14.1';
+const RELEASE = false;
+const MODULES = ['app', 'core', 'rules', 'thresholds', 'art', 'share', 'card', 'config'];
+function oops(err) {
+  console.error('nailfall:', err);
+  const s = document.getElementById('status'), text = String(err && (err.message || err));
+  if (!s || /ResizeObserver/.test(text)) return;
+  s.textContent = /does not provide an export|import not found|binding name|dynamically imported module|Importing a module script failed|could not load/i.test(text)
+    ? 'The page was just updated, or a file failed to load. Reload the page.' : 'Something went wrong (details in the browser console). Reload the page if it stops working.';
+}
+addEventListener('error', e => oops(e.error || e.message));
+addEventListener('unhandledrejection', e => oops(e.reason));
+const map = { imports: {} };
+if (!RELEASE) for (const m of MODULES) map.imports[`./${m}.js`] = `./${m}.js?v=${VERSION}`;
+document.head.append(Object.assign(document.createElement('script'), { type: 'importmap', textContent: JSON.stringify(map) }));
+document.body.append(Object.assign(document.createElement('script'), { type: 'module', src: RELEASE ? `./r/${VERSION}/app.js` : `./app.js?v=${VERSION}`, onerror: () => oops(new Error('app.js could not load')) }));
+</script>
+</body>
+</html>
